@@ -48,12 +48,9 @@ SRC_NETWORK = \
 	$(SRC_DIR)/$(NETWORK)/client.cpp
 
 # MATHEMATICS sources
-SRC_MATHEMATICS = 
-# 	$(SRC_DIR)/$(MATHEMATICS)/ivector2.cpp \
-#	$(SRC_DIR)/$(MATHEMATICS)/ivector3.cpp \
-#	$(SRC_DIR)/$(MATHEMATICS)/random_2D_coordinate_generator.cpp \
-#	$(SRC_DIR)/$(MATHEMATICS)/perlin_noise_2D.cpp
-
+SRC_MATHEMATICS = \
+	$(SRC_DIR)/$(MATHEMATICS)/random_2D_coordinate_generator.cpp \
+	$(SRC_DIR)/$(MATHEMATICS)/perlin_noise_2D.cpp
 # BONUS sources - NUEVO
 SRC_BONUS = \
 	$(SRC_DIR)/$(BONUS)/timer.cpp \
