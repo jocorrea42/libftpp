@@ -29,6 +29,7 @@ class Widget;
 class Application : public Singleton<Application> {
 private:
     friend class Singleton<Application>;
+    friend class SingletonAccess<Application>;
     
     std::vector<std::shared_ptr<Widget>> _widgets;
     StateMachine<AppState> _stateMachine;

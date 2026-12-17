@@ -5,6 +5,7 @@
 #include <chrono>
 
 int main() {
+    Timer::instantiate();
     Timer* timer = Timer::instance();
     
     timer->subscribeToTimerEvent(TimerEvent::TIMER_STARTED, [](const std::string& msg) {
@@ -44,5 +45,6 @@ int main() {
     }
     
     threadSafeCout << "✅ Todos los tests del Timer completados exitosamente!" << std::endl;
+    Timer::destroy();
     return 0;
 }

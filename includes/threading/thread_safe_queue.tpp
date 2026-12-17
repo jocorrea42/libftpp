@@ -161,6 +161,15 @@ inline std::string valueToString<std::string>(const std::string& value) {
     return value;
 }
 
+namespace {
+template <typename TType>
+void queueLog(DataBuffer& buffer, const std::string& line) {
+    if (buffer.size() > 65536)
+        buffer.clear();
+    buffer.append(line);
+}
+}
+
 // ============ OPERACIONES DE INSERCIÓN ============
 
 /**
@@ -177,27 +186,16 @@ inline std::string valueToString<std::string>(const std::string& value) {
  */
 template <typename TType>
 void ThreadSafeQueue<TType>::push_back(const TType& newElement) {
-    // Paso 1: Sincronización thread-safe
-    std::lock_guard<std::mutex> lock(_mutex);
-    
-    // Paso 2: Validación de estado
-    if (_closed) {
-        throw std::runtime_error("Cannot push to closed queue");
+    {
+        std::lock_guard<std::mutex> lock(_mutex);
+        if (_closed) {
+            throw std::runtime_error("Cannot push to closed queue");
+        }
+        _queue.push_back(newElement);
+        queueLog<TType>(_dataBuffer, "Push back\n");
+        updateState();
     }
-    
-    // Paso 3: Operación principal
-    _queue.push_back(newElement);
-    
-    // Paso 4: Logging de la operación
-    _dataBuffer.append("Push back: " + valueToString(newElement) + "\n");
-    
-    // Paso 5: Actualización de estado
-    updateState();
-    
-    // Paso 6: Notificación a consumidores
     _cv.notify_one();
-    
-    // Paso 7: Notificación a observadores
     _eventObserver.notify(QueueEvent::ELEMENT_PUSHED);
 }
 
@@ -215,27 +213,16 @@ void ThreadSafeQueue<TType>::push_back(const TType& newElement) {
  */
 template <typename TType>
 void ThreadSafeQueue<TType>::push_front(const TType& newElement) {
-    // Paso 1: Sincronización thread-safe
-    std::lock_guard<std::mutex> lock(_mutex);
-    
-    // Paso 2: Validación de estado
-    if (_closed) {
-        throw std::runtime_error("Cannot push to closed queue");
+    {
+        std::lock_guard<std::mutex> lock(_mutex);
+        if (_closed) {
+            throw std::runtime_error("Cannot push to closed queue");
+        }
+        _queue.push_front(newElement);
+        queueLog<TType>(_dataBuffer, "Push front\n");
+        updateState();
     }
-    
-    // Paso 3: Operación principal
-    _queue.push_front(newElement);
-    
-    // Paso 4: Logging de la operación
-    _dataBuffer.append("Push front: " + valueToString(newElement) + "\n");
-    
-    // Paso 5: Actualización de estado
-    updateState();
-    
-    // Paso 6: Notificación a consumidores
     _cv.notify_one();
-    
-    // Paso 7: Notificación a observadores
     _eventObserver.notify(QueueEvent::ELEMENT_PUSHED);
 }
 
@@ -263,35 +250,38 @@ void ThreadSafeQueue<TType>::push_front(const TType& newElement) {
 template <typename TType>
 template<typename Operation>
 TType ThreadSafeQueue<TType>::pop_impl(Operation operation, const std::string& operation_name) {
-    // Paso 1: Sincronización thread-safe
-    std::lock_guard<std::mutex> lock(_mutex);
-    
-    // Paso 2: Verificación de cola vacía
-    if (_queue.empty()) {
-        // Logging de operación fallida
-        _dataBuffer.append("Pop failed: queue empty\n");
-        
-        // Notificación de evento (aunque la operación falló)
-        _eventObserver.notify(QueueEvent::ELEMENT_POPPED);
-        
-        // Lanzar excepción específica con mensaje claro
-        throw EmptyQueueException();
+    TType value;
+    bool empty = false;
+    {
+        std::lock_guard<std::mutex> lock(_mutex);
+        if (_queue.empty()) {
+            queueLog<TType>(_dataBuffer, "Pop failed: queue empty\n");
+            empty = true;
+        } else {
+            value = operation();
+            queueLog<TType>(_dataBuffer, operation_name + "\n");
+            updateState();
+        }
     }
-    
-    // Paso 3: Ejecutar operación específica mediante el functor
-    TType value = std::move(operation());
-    
-    // Paso 4: Logging de operación exitosa
-    _dataBuffer.append(operation_name + ": " + valueToString(value) + "\n");
-    
-    // Paso 5: Actualización de estado
-    updateState();
-    
-    // Paso 6: Notificación a observadores
     _eventObserver.notify(QueueEvent::ELEMENT_POPPED);
-    
-    // Paso 7: Retornar valor
+    if (empty)
+        throw EmptyQueueException();
     return value;
+}
+
+template <typename TType>
+void ThreadSafeQueue<TType>::wait_pop(TType& value) {
+    {
+        std::unique_lock<std::mutex> lock(_mutex);
+        _cv.wait(lock, [this] { return !_queue.empty() || _closed; });
+        if (_queue.empty())
+            throw EmptyQueueException();
+        value = _queue.front();
+        _queue.pop_front();
+        queueLog<TType>(_dataBuffer, "Pop front (wait)\n");
+        updateState();
+    }
+    _eventObserver.notify(QueueEvent::ELEMENT_POPPED);
 }
 
 // ============ OPERACIONES DE EXTRACCIÓN ESPECÍFICAS ============
@@ -383,8 +373,11 @@ size_t ThreadSafeQueue<TType>::size() const {
  */
 template <typename TType>
 void ThreadSafeQueue<TType>::close() {
-    std::lock_guard<std::mutex> lock(_mutex);
-    _closed = true;
+    {
+        std::lock_guard<std::mutex> lock(_mutex);
+        _closed = true;
+        updateState();
+    }
     _cv.notify_all();
 }
 

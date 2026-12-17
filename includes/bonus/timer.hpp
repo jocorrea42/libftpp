@@ -17,6 +17,7 @@ enum class TimerEvent {
 class Timer : public Singleton<Timer> {
 private:
     friend class Singleton<Timer>;
+    friend class SingletonAccess<Timer>;
     
     std::chrono::steady_clock::time_point _startTime;
     std::chrono::milliseconds _duration;

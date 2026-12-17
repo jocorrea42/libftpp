@@ -78,11 +78,10 @@ void Observer<TEvent, TArg>::notify(const TEvent& event, TArg arg)
     auto it = subscribers_.find(event);
     if (it != subscribers_.end())
     {
-        // Ejecutar todos los suscriptores en el orden de suscripción
-        for (const auto& subscriber : it->second)
-        {
+        // Copia: un callback puede suscribir/desuscribir sin invalidar
+        std::vector<std::function<void(TArg)> > copy = it->second;
+        for (const auto& subscriber : copy)
             subscriber(arg);
-        }
     }
 }
 
@@ -197,11 +196,9 @@ void Observer<TEvent, void>::notify(const TEvent& event)
     auto it = subscribers_.find(event);
     if (it != subscribers_.end())
     {
-        // Ejecutar todos los suscriptores en el orden de suscripción
-        for (const auto& subscriber : it->second)
-        {
+        std::vector<std::function<void()> > copy = it->second;
+        for (const auto& subscriber : copy)
             subscriber();
-        }
     }
 }
 

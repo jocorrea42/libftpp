@@ -49,7 +49,8 @@ private:
     
     // Sincronización - mutex estático para compartir entre todas las instancias
     static std::mutex _coutMutex;  ///< Mutex estático para sincronizar acceso a std::cout
-    static std::mutex _cinMutex;   ///< Mutex estático para sincronizar acceso a std::cin
+    static std::mutex _cinMutex;
+    mutable std::mutex _stateMutex;  ///< Protege _stateMachine/_observer/_dataBuffer   ///< Mutex estático para sincronizar acceso a std::cin
 
 public:
     /**

@@ -14,23 +14,33 @@ Server::Server()
 Server::~Server() {
     shouldStop = true;
     isRunning = false;
-    
+
     if (acceptorThread.joinable()) {
         acceptorThread.join();
     }
-    
-    std::lock_guard<std::mutex> lock(mutex);
-    for (auto& client : clients) {
-        close(client.second);
+    {
+        // Despertar a los hilos de cliente; cada uno cierra su socket.
+        std::lock_guard<std::mutex> lock(mutex);
+        for (auto& client : clients) {
+            shutdown(client.second, SHUT_RDWR);
+        }
+    }
+    for (auto& thread : clientThreads) {
+        if (thread.joinable())
+            thread.join();
     }
     if (serverSocket != -1) {
         close(serverSocket);
+        serverSocket = -1;
     }
 }
 
 void Server::start(const size_t& port) {
     if (isRunning) {
         throw AlreadyStartedException();
+    }
+    if (port > 65535) {
+        throw StartFailedException("Invalid port");
     }
 
     serverSocket = socket(AF_INET, SOCK_STREAM, 0);
@@ -167,7 +177,7 @@ void Server::acceptorLoop() {
                 std::lock_guard<std::mutex> lock(mutex);
                 clients[clientID] = clientSocket;
                 messagesToSend[clientID] = std::queue<Message>();
-                std::thread(&Server::handleClient, this, clientID, clientSocket).detach();
+                clientThreads.push_back(std::thread(&Server::handleClient, this, clientID, clientSocket));
             }
         }
 
@@ -180,19 +190,21 @@ void Server::acceptorLoop() {
                 continue;
             }
 
+            bool erased = false;
             while (!it->second.empty()) {
                 try {
                     sendToClient(it->second.front(), clientID);
                     it->second.pop();
                 } catch (const SendingFailedException&) {
-                    // Remove disconnected client
-                    close(clients[clientID]);
-                    clients.erase(clientID);
-                    messagesToSend.erase(it);
+                    // El hilo del cliente cierra su socket al salir.
+                    shutdown(clients[clientID], SHUT_RDWR);
+                    it = messagesToSend.erase(it);
+                    erased = true;
                     break;
                 }
             }
-            ++it;
+            if (!erased)
+                ++it;
         }
     }
 }
@@ -214,11 +226,13 @@ void Server::handleClient(ClientID clientID, int clientSocket) {
             size_t messageSize;
             ssize_t bytesRead = ::recv(clientSocket, &messageSize, sizeof(messageSize), MSG_WAITALL);
             
-            if (bytesRead <= 0) {
-                break; // Client disconnected
+            if (bytesRead != static_cast<ssize_t>(sizeof(messageSize))) {
+                break; // Desconexion o cabecera parcial: protocolo roto
             }
-
-            if (bytesRead == sizeof(messageSize)) {
+            if (messageSize > 16 * 1024 * 1024) {
+                break; // Mensaje demasiado grande
+            }
+            {
                 // Read message data
                 std::vector<char> messageData(messageSize);
                 bytesRead = ::recv(clientSocket, messageData.data(), messageSize, MSG_WAITALL);
@@ -242,11 +256,12 @@ void Server::handleClient(ClientID clientID, int clientSocket) {
         }
     }
 
-    // Clean up client
-    std::lock_guard<std::mutex> lock(mutex);
+    {
+        std::lock_guard<std::mutex> lock(mutex);
+        clients.erase(clientID);
+        messagesToSend.erase(clientID);
+    }
     close(clientSocket);
-    clients.erase(clientID);
-    messagesToSend.erase(clientID);
 }
 
 void Server::sendToClient(const Message& message, ClientID clientID) {
@@ -257,17 +272,19 @@ void Server::sendToClient(const Message& message, ClientID clientID) {
 
     std::string serialized = message.serialize();
     size_t messageSize = serialized.size();
+    const char* parts[2] = { reinterpret_cast<const char*>(&messageSize), serialized.data() };
+    size_t sizes[2] = { sizeof(messageSize), messageSize };
 
-    // Send message size first
-    ssize_t sent = ::send(it->second, &messageSize, sizeof(messageSize), 0);
-    if (sent != sizeof(messageSize)) {
-        throw SendingFailedException();
-    }
-
-    // Send message data
-    sent = ::send(it->second, serialized.data(), messageSize, 0);
-    if (sent != static_cast<ssize_t>(messageSize)) {
-        throw SendingFailedException();
+    for (int p = 0; p < 2; p++) {
+        size_t offset = 0;
+        while (offset < sizes[p]) {
+            ssize_t sent = ::send(it->second, parts[p] + offset,
+                                  sizes[p] - offset, MSG_NOSIGNAL);
+            if (sent <= 0) {
+                throw SendingFailedException();
+            }
+            offset += static_cast<size_t>(sent);
+        }
     }
 }
 

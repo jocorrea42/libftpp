@@ -4,6 +4,7 @@
 #include <vector>
 #include <stdexcept>
 #include <memory>
+#include <type_traits>
 
 /**
  * @class Pool
@@ -27,7 +28,8 @@ template<typename TType>
 class Pool
 {
 private:
-    std::vector<std::unique_ptr<char[]>> memory_blocks_;  ///< Bloques de memoria cruda pre-asignados
+    typedef typename std::aligned_storage<sizeof(TType), alignof(TType)>::type Storage;
+    std::vector<std::unique_ptr<Storage> > memory_blocks_;  ///< Bloques de memoria cruda pre-asignados
     std::vector<TType*> objects_;                         ///< Punteros a objetos construidos
     std::vector<bool> available_;                         ///< Estado de disponibilidad de cada objeto
     size_t object_size_;                                  ///< Tamaño en bytes de cada objeto

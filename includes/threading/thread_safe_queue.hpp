@@ -250,6 +250,9 @@ public:
      */
     TType pop_front();
 
+    // Extraccion bloqueante: espera hasta que haya elemento o se cierre.
+    void wait_pop(TType& value);
+
     // ============ MÉTODOS DE CONSULTA ============
     
     /**

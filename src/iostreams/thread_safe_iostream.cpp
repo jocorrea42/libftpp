@@ -20,6 +20,14 @@ ThreadSafeIOStream threadSafeCout;
 
 // ============ IMPLEMENTACIÓN DE MÉTODOS ============
 
+namespace {
+void logBounded(DataBuffer& buffer, const std::string& line) {
+    if (buffer.size() > 65536)
+        buffer.clear();
+    buffer.append(line);
+}
+}
+
 ThreadSafeIOStream::ThreadSafeIOStream() {
     _stringPool.resize(100);
     initializeStateMachine();
@@ -63,8 +71,13 @@ std::string& ThreadSafeIOStream::getLocalPrefix() {
 
 void ThreadSafeIOStream::setPrefix(const std::string& prefix) {
     getLocalPrefix() = prefix;
-    _observer.notify(StreamEvent::PREFIX_CHANGED, prefix);
-    _dataBuffer << "[PREFIX_CHANGE] " << prefix;
+    Observer<StreamEvent, std::string> observerCopy;
+    {
+        std::lock_guard<std::mutex> lock(_stateMutex);
+        logBounded(_dataBuffer, "[PREFIX_CHANGE] " + prefix + "\n");
+        observerCopy = _observer;
+    }
+    observerCopy.notify(StreamEvent::PREFIX_CHANGED, prefix);
 }
 
 std::string ThreadSafeIOStream::getPrefix() const {
@@ -82,19 +95,24 @@ ThreadSafeIOStream& ThreadSafeIOStream::operator<<(std::ostream& (*manip)(std::o
             // Crear la línea completa con prefijo del hilo
             std::string fullLine = getLocalPrefix() + content;
             
-            // Imprimir de manera atómica con el mutex ESTÁTICO (compartido)
-            std::lock_guard<std::mutex> lock(_coutMutex);
-            std::cout << fullLine << std::endl;
-            
-            _observer.notify(StreamEvent::LINE_PRINTED, fullLine);
-            _dataBuffer << "[OUTPUT] " << fullLine;
+            {
+                std::lock_guard<std::mutex> lock(_coutMutex);
+                std::cout << fullLine << std::endl;
+            }
+            Observer<StreamEvent, std::string> observerCopy;
+            {
+                std::lock_guard<std::mutex> lock(_stateMutex);
+                logBounded(_dataBuffer, "[OUTPUT] " + fullLine + "\n");
+                observerCopy = _observer;
+            }
+            observerCopy.notify(StreamEvent::LINE_PRINTED, fullLine);
         } else {
             // Si no hay contenido, solo imprimir nueva línea
             std::lock_guard<std::mutex> lock(_coutMutex);
             std::cout << std::endl;
         }
         
-        // Cambiar estados
+        std::lock_guard<std::mutex> lock(_stateMutex);
         if (_stateMachine.canTransitionTo(StreamState::IDLE)) {
             _stateMachine.transitionTo(StreamState::IDLE);
         }
@@ -111,31 +129,42 @@ void ThreadSafeIOStream::flush() {
     if (!content.empty()) {
         std::string fullLine = getLocalPrefix() + content;
         
-        // Usar el mutex ESTÁTICO (compartido)
-        std::lock_guard<std::mutex> lock(_coutMutex);
-        std::cout << fullLine << std::flush;
-        
-        _observer.notify(StreamEvent::LINE_PRINTED, fullLine);
-        _dataBuffer << "[OUTPUT] " << fullLine;
+        {
+            std::lock_guard<std::mutex> lock(_coutMutex);
+            std::cout << fullLine << std::flush;
+        }
+        Observer<StreamEvent, std::string> observerCopy;
+        {
+            std::lock_guard<std::mutex> lock(_stateMutex);
+            logBounded(_dataBuffer, "[OUTPUT] " + fullLine + "\n");
+            observerCopy = _observer;
+        }
+        observerCopy.notify(StreamEvent::LINE_PRINTED, fullLine);
         
         getLocalBuffer().str("");
         getLocalBuffer().clear();
     }
     
-    if (_stateMachine.canTransitionTo(StreamState::IDLE)) {
-        _stateMachine.transitionTo(StreamState::IDLE);
+    Observer<StreamEvent, std::string> observerCopy;
+    {
+        std::lock_guard<std::mutex> lock(_stateMutex);
+        if (_stateMachine.canTransitionTo(StreamState::IDLE)) {
+            _stateMachine.transitionTo(StreamState::IDLE);
+        }
+        observerCopy = _observer;
     }
-    
-    _observer.notify(StreamEvent::STREAM_FLUSHED, "[MANUAL_FLUSH]");
+    observerCopy.notify(StreamEvent::STREAM_FLUSHED, "[MANUAL_FLUSH]");
 }
 
 void ThreadSafeIOStream::subscribeToEvent(StreamEvent event, const std::function<void(const std::string&)>& callback) {
+    std::lock_guard<std::mutex> lock(_stateMutex);
     _observer.subscribe(event, callback);
 }
 
 Memento::Snapshot ThreadSafeIOStream::saveState() {
     Memento::Snapshot snapshot;
     snapshot << getLocalPrefix();
+    std::lock_guard<std::mutex> lock(_stateMutex);
     snapshot << static_cast<int>(_stateMachine.getCurrentState());
     std::string bufferContent = _dataBuffer.str();
     snapshot << bufferContent;
@@ -152,18 +181,22 @@ void ThreadSafeIOStream::restoreState(const Memento::Snapshot& snapshot) {
     nonConstSnapshot >> savedState;
     StreamState state = static_cast<StreamState>(savedState);
     
-    if (_stateMachine.canTransitionTo(state)) {
-        _stateMachine.transitionTo(state);
-    }
-    
     std::string bufferContent;
     nonConstSnapshot >> bufferContent;
-    _dataBuffer.clear();
-    _dataBuffer.append(bufferContent);
-    
-    _observer.notify(StreamEvent::PREFIX_CHANGED, "[RESTORED] " + savedPrefix);
+    Observer<StreamEvent, std::string> observerCopy;
+    {
+        std::lock_guard<std::mutex> lock(_stateMutex);
+        if (_stateMachine.canTransitionTo(state)) {
+            _stateMachine.transitionTo(state);
+        }
+        _dataBuffer.clear();
+        _dataBuffer.append(bufferContent);
+        observerCopy = _observer;
+    }
+    observerCopy.notify(StreamEvent::PREFIX_CHANGED, "[RESTORED] " + savedPrefix);
 }
 
 StreamState ThreadSafeIOStream::getCurrentState() const {
+    std::lock_guard<std::mutex> lock(_stateMutex);
     return _stateMachine.getCurrentState();
 }

@@ -20,6 +20,10 @@ void Client::connect(const std::string& address, const size_t& port) {
     if (isConnected) {
         throw AlreadyConnectedException();
     }
+    if (port > 65535) {
+        throw ConnectionFailedException("Invalid port");
+    }
+    disconnect(); // recoge hilo/socket de una conexion anterior muerta
 
     // Usar getaddrinfo para resolver la dirección (funciona con localhost y IPs)
     struct addrinfo hints, *result, *rp;
@@ -64,17 +68,20 @@ void Client::connect(const std::string& address, const size_t& port) {
 }
 
 void Client::disconnect() {
-    if (!isConnected) return;
-
     shouldStop = true;
     isConnected = false;
-    
-    if (receiverThread.joinable()) {
+
+    if (sockfd != -1) {
+        shutdown(sockfd, SHUT_RDWR);
+    }
+    if (receiverThread.joinable()
+        && receiverThread.get_id() != std::this_thread::get_id()) {
         receiverThread.join();
     }
-    
-    close(sockfd);
-    sockfd = -1;
+    if (sockfd != -1) {
+        close(sockfd);
+        sockfd = -1;
+    }
     
     std::lock_guard<std::mutex> lock(mutex);
     while (!receivedMessages.empty()) receivedMessages.pop();
@@ -151,12 +158,12 @@ void Client::receiverLoop() {
             size_t messageSize;
             ssize_t bytesRead = ::recv(sockfd, &messageSize, sizeof(messageSize), MSG_WAITALL);
             
-            if (bytesRead <= 0) {
+            if (bytesRead != static_cast<ssize_t>(sizeof(messageSize))
+                || messageSize > 16 * 1024 * 1024) {
                 shouldStop = true;
                 break;
             }
-
-            if (bytesRead == sizeof(messageSize)) {
+            {
                 // Read message data
                 std::vector<char> messageData(messageSize);
                 bytesRead = ::recv(sockfd, messageData.data(), messageSize, MSG_WAITALL);
@@ -187,17 +194,19 @@ void Client::receiverLoop() {
 void Client::sendMessage(const Message& message) {
     std::string serialized = message.serialize();
     size_t messageSize = serialized.size();
+    const char* parts[2] = { reinterpret_cast<const char*>(&messageSize), serialized.data() };
+    size_t sizes[2] = { sizeof(messageSize), messageSize };
 
-    // Send message size first
-    ssize_t sent = ::send(sockfd, &messageSize, sizeof(messageSize), 0);
-    if (sent != sizeof(messageSize)) {
-        throw SendingFailedException();
-    }
-
-    // Send message data
-    sent = ::send(sockfd, serialized.data(), messageSize, 0);
-    if (sent != static_cast<ssize_t>(messageSize)) {
-        throw SendingFailedException();
+    for (int p = 0; p < 2; p++) {
+        size_t offset = 0;
+        while (offset < sizes[p]) {
+            ssize_t sent = ::send(sockfd, parts[p] + offset,
+                                  sizes[p] - offset, MSG_NOSIGNAL);
+            if (sent <= 0) {
+                throw SendingFailedException();
+            }
+            offset += static_cast<size_t>(sent);
+        }
     }
 }
 

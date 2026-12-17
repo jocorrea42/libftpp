@@ -149,6 +149,8 @@ void DataBuffer::ensure_capacity(size_t needed) {
  */
 void DataBuffer::write_bytes(const char* data, size_t size) {
     // Asegurar que hay espacio suficiente
+    if (size > static_cast<size_t>(-1) - write_pos)
+        throw std::runtime_error("DataBuffer: write overflow");
     ensure_capacity(write_pos + size);
     
     // Copiar los datos al buffer
@@ -175,7 +177,7 @@ void DataBuffer::write_bytes(const char* data, size_t size) {
  */
 void DataBuffer::read_bytes(char* data, size_t size) {
     // Verificar que hay suficientes datos para leer
-    if (read_pos + size > write_pos) {
+    if (size > write_pos - read_pos) {
         throw std::runtime_error("DataBuffer: lectura fuera de límites");
     }
     
@@ -230,11 +232,11 @@ DataBuffer& DataBuffer::operator>>(std::string& data) {
     size_t len;
     *this >> len;
     
-    // Redimensionar la cadena destino para acomodar los datos
+    if (len > write_pos - read_pos)
+        throw std::runtime_error("DataBuffer: string length exceeds available data");
     data.resize(len);
-    
-    // Deserializar el contenido de la cadena
-    read_bytes(&data[0], len);
+    if (len > 0)
+        read_bytes(&data[0], len);
     
     return *this;
 }

@@ -24,6 +24,8 @@ IVector2<T> IVector2<T>::operator*(const IVector2& o) const {
 
 template <typename T>
 IVector2<T> IVector2<T>::operator/(const IVector2& o) const {
+    if (o.x == 0 || o.y == 0)
+        throw std::domain_error("IVector2: division by zero");
     return IVector2(x / o.x, y / o.y);
 }
 
@@ -39,7 +41,9 @@ bool IVector2<T>::operator!=(const IVector2& o) const {
 
 template <typename T>
 float IVector2<T>::length() const {
-    return std::sqrt(x * x + y * y);
+    double dx = static_cast<double>(x);
+    double dy = static_cast<double>(y);
+    return static_cast<float>(std::sqrt(dx * dx + dy * dy));
 }
 
 template <typename T>
@@ -52,7 +56,7 @@ IVector2<float> IVector2<T>::normalize() const {
 
 template <typename T>
 float IVector2<T>::dot(const IVector2& o) const {
-    return x * o.x + y * o.y;
+    return static_cast<float>(static_cast<double>(x) * o.x + static_cast<double>(y) * o.y);
 }
 
 template <typename T>

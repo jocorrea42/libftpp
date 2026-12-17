@@ -1,6 +1,9 @@
 #include "threading/worker_pool.hpp"
+#include <stdexcept>
 
 WorkerPool::WorkerPool(size_t poolSize) : running(true) {
+    if (poolSize == 0)
+        throw std::invalid_argument("WorkerPool: poolSize must be > 0");
     for (size_t i = 0; i < poolSize; i++) {
         threads.push_back(std::thread(&WorkerPool::loop, this));
     }
@@ -29,7 +32,7 @@ void WorkerPool::loop() {
             task = jobs.front();
             jobs.pop();
         }
-        task->execute();
+        try { task->execute(); } catch (...) {}
         task = nullptr;
     }
 }

@@ -7,12 +7,17 @@ Application::Application() : _isInitialized(false) {
     _stateMachine.addState(AppState::RUNNING);
     _stateMachine.addState(AppState::PAUSED);
     _stateMachine.addState(AppState::SHUTTING_DOWN);
+    _stateMachine.addTransition(AppState::INITIALIZING, AppState::RUNNING, []() {});
+    _stateMachine.addTransition(AppState::INITIALIZING, AppState::SHUTTING_DOWN, []() {});
+    _stateMachine.addTransition(AppState::RUNNING, AppState::PAUSED, []() {});
+    _stateMachine.addTransition(AppState::RUNNING, AppState::SHUTTING_DOWN, []() {});
+    _stateMachine.addTransition(AppState::PAUSED, AppState::RUNNING, []() {});
+    _stateMachine.addTransition(AppState::PAUSED, AppState::SHUTTING_DOWN, []() {});
 }
 
 void Application::initialize() {
     if (!_isInitialized) {
         _isInitialized = true;
-        _stateMachine.transitionTo(AppState::INITIALIZING);
         _appObserver.notify(AppEvent::STARTED, "Application initialized");
         threadSafeCout << "Application initialized successfully" << std::endl;
     }
@@ -43,12 +48,16 @@ void Application::resume() {
 }
 
 void Application::shutdown() {
+    if (_stateMachine.getCurrentState() == AppState::SHUTTING_DOWN)
+        return;
     _stateMachine.transitionTo(AppState::SHUTTING_DOWN);
     _appObserver.notify(AppEvent::STOPPED, "Application shutdown");
     threadSafeCout << "Application shutdown" << std::endl;
 }
 
 void Application::addWidget(const std::shared_ptr<Widget>& widget) {
+    if (!widget)
+        return;
     _widgets.push_back(widget);
     _appObserver.notify(AppEvent::WIDGET_ADDED, "Widget added: " + widget->getName());
     threadSafeCout << "Widget added: " << widget->getName() << std::endl;
@@ -57,7 +66,7 @@ void Application::addWidget(const std::shared_ptr<Widget>& widget) {
 void Application::removeWidget(const std::string& widgetName) {
     auto it = std::remove_if(_widgets.begin(), _widgets.end(),
         [&](const std::shared_ptr<Widget>& widget) {
-            return widget->getName() == widgetName;
+            return widget && widget->getName() == widgetName;
         });
     
     if (it != _widgets.end()) {

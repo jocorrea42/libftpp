@@ -2,6 +2,7 @@
 #define SINGLETON_HPP
 
 #include <stdexcept>
+#include <mutex>
 
 /**
  * @class Singleton
@@ -39,7 +40,8 @@ template<typename TType>
 class Singleton
 {
 private:
-    static TType* instance_;  ///< Puntero a la instancia única
+    static TType* instance_;
+    static std::mutex mutex_;  ///< Puntero a la instancia única
 
 public:
     // ============ MÉTODOS PÚBLICOS ESTÁTICOS ============
@@ -80,13 +82,13 @@ public:
      */
     static bool is_instantiated();
 
-private:
+protected:
     // ============ PREVENCIÓN DE INSTANCIACIÓN ============
     
     /**
      * @brief Constructor eliminado - Clase de solo métodos estáticos
      */
-    Singleton() = delete;
+    Singleton() = default;  // protected: las clases derivadas (Timer...) lo necesitan
     
     /**
      * @brief Constructor de copia eliminado

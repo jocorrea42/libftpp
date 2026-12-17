@@ -2,6 +2,7 @@
 #define IVECTOR2_HPP
 
 #include <cmath>
+#include <stdexcept>
 
 template <typename T>
 struct IVector2 {

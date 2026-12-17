@@ -29,8 +29,10 @@ void PersistentWorker::workerLoop() {
             break;
         }
 
-        // Execute all tasks
-        for (const auto& task_pair : tasks_) {
+        // Copia y ejecuta sin el mutex: una tarea puede add/removeTask
+        std::unordered_map<std::string, std::function<void()> > snapshot = tasks_;
+        lock.unlock();
+        for (const auto& task_pair : snapshot) {
             if (task_pair.second) {
                 try {
                     task_pair.second();
@@ -40,8 +42,6 @@ void PersistentWorker::workerLoop() {
             }
         }
 
-        lock.unlock();
-        
         // Small delay to prevent CPU spinning but still execute frequently
         std::this_thread::sleep_for(std::chrono::milliseconds(10));
     }

@@ -216,18 +216,17 @@ void Pool<TType>::resize(const size_t& new_capacity)
     objects_.resize(new_capacity, nullptr);
     available_.resize(new_capacity, true);
     
-    // Asignar nueva memoria y construir objetos para los nuevos bloques
-    for (size_t i = capacity_; i < new_capacity; ++i)
+    size_t old_capacity = capacity_;
+    capacity_ = new_capacity;
+    for (size_t i = old_capacity; i < new_capacity; ++i)
     {
         // Asignar memoria cruda para el objeto
-        memory_blocks_[i] = std::unique_ptr<char[]>(new char[object_size_]);
+        memory_blocks_[i] = std::unique_ptr<Storage>(new Storage);
         
         // Construir objeto en la memoria asignada usando constructor por defecto
         objects_[i] = new (memory_blocks_[i].get()) TType();
     }
     
-    // Actualizar capacidad
-    capacity_ = new_capacity;
 }
 
 /**
@@ -248,8 +247,14 @@ typename Pool<TType>::Object Pool<TType>::acquire()
     {
         if (available_[i])
         {
-            // Marcar como no disponible y retornar Object
             available_[i] = false;
+            try {
+                if (objects_[i] == nullptr)
+                    reconstruct_object(i);
+            } catch (...) {
+                available_[i] = true;
+                throw;
+            }
             return Object(this, objects_[i], i);
         }
     }
@@ -276,11 +281,13 @@ typename Pool<TType>::Object Pool<TType>::acquire(TArgs&&... args)
     {
         if (available_[i])
         {
-            // Marcar como no disponible
             available_[i] = false;
-            
-            // Reconstruir objeto con los argumentos proporcionados
-            reconstruct_object(i, std::forward<TArgs>(args)...);
+            try {
+                reconstruct_object(i, std::forward<TArgs>(args)...);
+            } catch (...) {
+                available_[i] = true;
+                throw;
+            }
             
             // Retornar Object que gestiona el objeto reconstruido
             return Object(this, objects_[i], i);
@@ -310,10 +317,10 @@ void Pool<TType>::reconstruct_object(size_t index, TArgs&&... args)
         throw std::runtime_error("Pool: índice inválido para reconstrucción");
     }
     
-    // Destruir objeto existente si hay uno
     if (objects_[index] != nullptr)
     {
         objects_[index]->~TType();
+        objects_[index] = nullptr;
     }
     
     // Construir nuevo objeto con los argumentos usando placement new

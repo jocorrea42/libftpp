@@ -4,7 +4,7 @@
 
 NAME        = libftpp.a
 CXX         = c++
-CXXFLAGS    = -Wall -Wextra -Werror -std=c++11 -I$(INC_DIR)
+CXXFLAGS    = -Wall -Wextra -Werror -std=c++11 -pthread -MMD -MP -I$(INC_DIR)
 
 # Carpetas
 SRC_DIR      = src
@@ -81,10 +81,19 @@ SRCS_EXIST := $(wildcard $(SRCS))
 all: $(NAME)
 
 # ----------------------------- LIBRARY -------------------------------------- #
-$(NAME): $(BUILD_DIR) $(OBJS)
+$(NAME): $(BUILD_DIR) $(BUILD_DIR)/.mode_$(BONUS_MODE) $(OBJS)
 	@echo "🔨 Creando librería estática..."
+	@rm -f $(NAME)
 	@ar rcs $(NAME) $(OBJS)
 	@echo "✅ Librería compilada: $(NAME)"
+
+# Cambiar de modo (all <-> bonus) regenera la libreria sin objetos del otro modo
+$(BUILD_DIR)/.mode_0: | $(BUILD_DIR)
+	@rm -f $(BUILD_DIR)/.mode_1 $(NAME)
+	@touch $@
+$(BUILD_DIR)/.mode_1: | $(BUILD_DIR)
+	@rm -f $(BUILD_DIR)/.mode_0 $(NAME)
+	@touch $@
 
 # ---------------------------- BONUS TARGET ---------------------------------- #
 bonus:
@@ -122,9 +131,9 @@ test: $(NAME) | $(BIN_DIR)
 # ---------------------------- BONUS TESTS ----------------------------------- #
 test_timer: bonus
 	@echo "[TEST] Compilando test del Timer..."
-	@$(CXX) $(CXXFLAGS) $(EXAMPLES_DIR)/timer_test.cpp $(NAME) -o $(BIN_DIR)/timer_test
+	@$(CXX) $(CXXFLAGS) $(EXAMPLES_DIR)/test_timer.cpp $(NAME) -o $(BIN_DIR)/timer_test
 	@echo "🚀 Ejecutando test del Timer..."
-	@./$(BIN_DIR)/timer_test
+	@timeout 10 ./$(BIN_DIR)/timer_test
 
 test_chronometer: bonus
 	@echo "[TEST] Compilando test del Chronometer..."
@@ -138,7 +147,8 @@ test_application: bonus
 	@echo "🚀 Ejecutando test de Application..."
 	@./$(BIN_DIR)/application_test
 
-test_bonus: test_timer test_chronometer test_application
+# test_chronometer/test_application: faltan los ejemplos en examples/
+test_bonus: test_timer
 
 # ---------------------------- INFO ------------------------------------------ #
 info:
@@ -207,3 +217,5 @@ help:
 	@echo "make test_bonus    - Ejecuta todos los tests de bonus"
 
 .PHONY: all clean fclean re test bonus test_timer test_chronometer test_application test_bonus info check help rebonus
+
+-include $(OBJS:.o=.d)

@@ -62,6 +62,7 @@ private:
     std::atomic<bool> shouldStop;
 
     std::thread acceptorThread;
+    std::vector<std::thread> clientThreads;
     std::mutex mutex;
     std::map<ClientID, int> clients;
     std::vector<std::pair<ClientID, Message>> receivedMessages;

@@ -14,6 +14,9 @@
 template<typename TType>
 TType* Singleton<TType>::instance_ = nullptr;
 
+template<typename TType>
+std::mutex Singleton<TType>::mutex_;
+
 // ============ IMPLEMENTACIÓN DE MÉTODOS PÚBLICOS ============
 
 /**
@@ -29,6 +32,7 @@ TType* Singleton<TType>::instance_ = nullptr;
 template<typename TType>
 TType* Singleton<TType>::instance()
 {
+    std::lock_guard<std::mutex> lock(mutex_);
     if (!instance_)
     {
         throw std::runtime_error("Instance not yet created");
@@ -51,7 +55,7 @@ template<typename TType>
 template<typename... TArgs>
 void Singleton<TType>::instantiate(TArgs&&... args)
 {
-    // Verificar que no exista una instancia previa
+    std::lock_guard<std::mutex> lock(mutex_);
     if (instance_)
     {
         throw std::runtime_error("Instance already created");
@@ -70,6 +74,7 @@ void Singleton<TType>::instantiate(TArgs&&... args)
 template<typename TType>
 void Singleton<TType>::destroy()
 {
+    std::lock_guard<std::mutex> lock(mutex_);
     if (instance_)
     {
         // Destruir la instancia usando SingletonAccess
@@ -89,6 +94,7 @@ void Singleton<TType>::destroy()
 template<typename TType>
 bool Singleton<TType>::is_instantiated()
 {
+    std::lock_guard<std::mutex> lock(mutex_);
     return instance_ != nullptr;
 }
 

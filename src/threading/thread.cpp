@@ -34,7 +34,7 @@ void Thread::start() {
     }
     
     if (_thread.joinable()) {
-        throw std::runtime_error("Thread is still joinable");
+        _thread.join();
     }
     
     _running = true;
@@ -47,18 +47,17 @@ void Thread::start() {
 void Thread::stop() {
     {
         std::lock_guard<std::mutex> lock(_mutex);
-        if (!_running) {
-            return; // Ya está detenido
-        }
-        
         _shouldStop = true;
-        _running = false;
+        if (!_running && !_thread.joinable()) {
+            return;
+        }
     }
-    
-    // Esperar a que el hilo termine
-    if (_thread.joinable()) {
+    if (_thread.joinable()
+        && _thread.get_id() != std::this_thread::get_id()) {
         _thread.join();
     }
+    // Desde el propio hilo no se puede join: queda para stop()/destructor
+    // desde otro hilo, o para start() que lo recoge.
 }
 
 // ============ MÉTODOS DE CONSULTA ============
@@ -92,4 +91,5 @@ void Thread::threadFunction() {
     } catch (...) {
         // Capturar cualquier otra excepción
     }
+    _running = false;
 }
